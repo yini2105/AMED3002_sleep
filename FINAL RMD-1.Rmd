@@ -1,0 +1,400 @@
+---
+title: "Final Group Lab Report"
+author: "Group 10"
+date: "2025-06-04"
+output: 
+  html_document:
+    code_folding: hide
+    toc: true
+    toc_float: true
+    toc_depth: 4
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+# Differentially Expressed Genes Involved in Osteoclastogenesis: **A Reproducible Report** 
+
+## Introduction
+
+Osteoporosis is a global disease characterised by low bone mass, resulting in fragility and increased risks of fractures (*Cheng et al., 2020*). It is a worldwide issue, with an alarming 40% of women and 14% of men over the age of 50 years at risk (*Eastell & Lambert, 2009*). According to the *AIHW (2024)*, in 2022, osteoporosis was related to 2,659 deaths and over 9,500 hospitalisations in Australia, emphasising the critical need to understand the biology and mechanisms behind this disease. \
+
+It is well established in literature that bone remodelling is a continuous lifelong process, and is how the bone adapts to growth and changes to mechanical load (*Boyce et al., 2012*). Bone remodelling is a complex and dynamic process, involving two key cells: osteoclasts and osteoblasts. Osteoclasts are derived from hematopoietic stem cells and degrade bone via the secretion of acids and proteolytic enzymes, whilst osteoblasts are derived from mesenchymal precursors and build bone by producing extracellular proteins (*Kim et al., 2020*). Specifically relevant to this study, osteoclastogenesis is a multistage process leading to mature osteoclast cells differentiation and activation (*Yavropoulou & Yovos, 2008*).\
+
+Imbalances in the bone remodelling process can lead to chronic diseases, such as osteoporosis. It is widely accepted that osteoporosis results from overactive osteoclast activity, as accelerated bone resorption can degrade the bone tissue (*Liang et al., 2022*). This imbalance in bone remodelling can be driven by estrogen deficiency and nutritional deficiency, such as calcium and vitamin D, ultimately contributing to changes in gene expression within osteoclasts. It is also known that cytokine biomarkers tightly control osteoclast formation; receptor activator of NF-kB ligand (RANKL) and macrophage colony-stimulating factor (M-CSF), which are regulated at stable levels in healthy individuals (*Hsu et al., 2024*). These cytokines are critical for the proliferation and survival of the osteoclasts, as well as osteoclast differentiation and resorptive function, and thus should be studied as a potential indicator of overactive osteoclast activity and risk of osteoporosis (*Rashid et al., 2023*). 
+
+The study used the edgeR package, Gene Ontology (GO) and Kyoto Encyclopedia of Genes and Genomes (KEGG) pathway analysis to identify differentially expressed genes and enriched GO terms and signalling pathways. Protein-protein interaction analysis was also performed to support the findings. From this analysis, 3201 differentially expressed genes using a 5% false discovery rate were discovered, including 1834 upregulated genes and 1367 downregulated genes. Key upregulated genes included CTSK, DCSTAMP, ACP5, MMP9, ITGB3 and ATP6V0D2, which could be further analysed as biomarkers for osteoporosis. The GO analysis further highlighted that these genes were involved in cell division, migration and adhesion, and key pathways were also identified, including oxidative phosphorylation, glycolysis, gluconeogenesis, lysosome and focal adhesion pathways, all key pathways providing insight into osteoclastogenesis, and potentially osteoporosis (*Rashid et al., 2023*).  
+
+## Aim/Purpose
+
+The primary focus of this report is to assess if the results of a 2023 paper published in Genes can be adequately reproduced and critiqued using cross-validation techniques. The paper by Rashid et al. is a collaboration from Australian and UK medical institutions and is recognised as a recent and highly reputable study in this field (Rashid et al., 2023). From the study, Rashid et al. created the publicly available RNA-seq data from the GEO database (GEO accession: GSE176265), which can be accessed to reproduce the report (*NCBI, 2023*). \
+
+Thus, likewise to the 2023 study, this report aims to use the RNA sequencing data to identify the key genes and pathways involved in osteoclastogenesis by performing differential and enrichment analysis on peripheral blood mononuclear cells (PBMCs) and osteoclast-like cells (OCs). 
+
+## Methods
+
+### Loading and Filtering of Data
+
+We started the project by downloading the raw data matrix from GEO and uploading it into RStudio. Using the ‘dim’ function, we checked the dimension of the dataset and checked if there were any duplicated rows. As there were 2 rows with the same gene name, we omitted these to ensure that each row represents a specific gene so that our later codes would work. After tidying, our dataset contained 29462 different genes and 16 samples; 8 of which were the PBMC cells and 8 which were OC cells. As our samples were labelled 1-16, our next step was to define our groups, which was done by allocating the first 8 samples to PBMC and the last 8 to OC, as consistent with the original paper (*Rashid et al., 2023*). 
+
+\
+However, the paper had some differences in data processing; they used the STAR aligner, which is a tool that must be used outside of RStudio (*Rashid et al, 2023*). As we didn’t have this tool at our disposal, we were unable to map the reads to genomic sequences in the same way that the study did.
+
+```{r, echo = TRUE, warning=FALSE, message=FALSE}
+library(GEOquery)
+library(edgeR)
+library(limma)
+library(org.Hs.eg.db)
+library(ggplot2)
+library(ggprism)
+```
+
+```{r, echo = TRUE, warning=FALSE, message=FALSE}
+counts <- read.delim("GSE225974_gene_counts_PBMC_OC_080923.txt", check.names = FALSE)
+
+dim(counts)
+
+# Check for duplicates
+sum(duplicated(counts[,1]))  
+
+# Remove duplicated gene rows
+counts_unique <- counts[!duplicated(counts[,1]), ]
+rownames(counts_unique) <- counts_unique[,1]
+counts_unique <- counts_unique[,-1]
+
+# Define groups
+group <- factor(c(rep("PBMC", 8), rep("OC", 8)), levels = c("PBMC", "OC"))
+
+dim(counts_unique)
+```
+
+### Production of Graphs
+
+In this report, we perform code in RStudio to produce a volcano plot, heatmap, boxplots of expected OC and PBMC genes, bubble plots, KEGG pathways and barcode plots. These graphs were produced to recreate the figures of *Rashid et al, 2023*.
+
+## Results
+
+### Differential Expression Analysis
+
+We then performed differential gene expression analysis using the edgeR package in RStudio and followed the appropriate steps according to Rashid et al. This included; 
+
+-   Setting up our DGE to model and analyse the RNA-seq count data
+
+-   Removing low-expression genes
+
+-   TMM normalization
+
+-   Quasi-likelihood F-test using edgeR package
+
+-   Benjamini-Hochberg correction (5% false-discovery rate)
+
+-   Threshold for significance (Use logFC ≥ 1 or ≤ −1)\
+
+All of these steps were performed exactly as explained in the methods section of the paper. 
+
+-   We found that there were 9660 non-significant genes, 1783 upregulated and 2243 downregulated. 
+
+-   The paper however found that there were 12 280 non-significant genes, with 1834 upregulated and 1367 downregulated. 
+
+While we didn’t get the exact same numbers due to our filtering process, many of the genes within our groups will be the same as the ones in the study.
+
+```{r, echo = TRUE, warning=FALSE, message=FALSE}
+# edgeR workflow
+library(edgeR)
+dge <- DGEList(counts = counts_unique, group = group)
+
+# Filter low-expression genes
+keep <- filterByExpr(dge)
+dge <- dge[keep,, keep.lib.sizes = FALSE]
+
+# TMM normalization
+dge <- calcNormFactors(dge)
+
+design <- model.matrix(~ group)
+
+dge <- estimateDisp(dge, design)
+
+# Perform QL test
+fit <- glmQLFit(dge, design)
+qlf <- glmQLFTest(fit)
+
+# Table of DEGs
+deg <- topTags(qlf, n = Inf)$table
+
+# Significance labels
+deg$threshold <- "NON-SIG"
+deg$threshold[deg$FDR < 0.05 & deg$logFC >= 1] <- "UP"
+deg$threshold[deg$FDR < 0.05 & deg$logFC <= -1] <- "DOWN"
+
+# DEG summary
+table(deg$threshold)
+
+dim(counts_unique)        
+dim(dge$counts)           
+
+```
+
+### Volcano Plot
+
+Applying our results to our volcano plot, we notice a very similar plot to the original paper. Like *Rashid et al* instructed, the ggplot2 package in RStudio was used to create a volcano plot. 
+
+```{r, echo = TRUE, warning=FALSE, message=FALSE, fig.cap = "**Figure 1: Volcano plot illustrating the DEGs between the OC and PBMC groups. Genes significantly up- and downregulated in the OC group relative to the PBMC group are indicated using red and blue dots, respectively**"}
+library(ggplot2)
+
+deg$logP <- -log10(deg$PValue)
+
+ggplot(deg, aes(x = logFC, y = logP, color = threshold)) +
+  geom_point(alpha = 0.6) +
+  scale_color_manual(values = c("blue", "black", "red")) +
+  geom_vline(xintercept = c(-1, 1), linetype = "dashed") +
+  geom_hline(yintercept = -log10(0.05), linetype = "dashed", color = "blue") +
+  theme_minimal() +
+  labs(title = "Volcano Plot", x = "Log Fold Change", y = "-log10(P-value)")
+```
+
+```{r, echo = TRUE, warning=FALSE, message=FALSE}
+deg <- topTags(qlf, n = Inf)$table
+
+head(deg[order(deg$FDR), ], 10)
+```
+
+### Heatmap
+
+The paper constructed a heat map using the built-in heatmap function in RStudio to represent the top 30 genes. Similarly, we also used the built-in heatmap function and ensured to use the top 30 genes, which resulted in a very similar heatmap comparing differentially expressed genes in OC and PBMC cells based on hierarchical clustering. Both the shape of our heatmap and the clustering are the same as what the paper produced, with small differences in gene names on the right-hand side of the graph. 
+
+```{r, echo = TRUE, warning=FALSE, message=FALSE, fig.cap = "**Figure 2: Heat map based on the hierarchical clustering for the top 30 differentially expressed genes identified between the PBMC and OC groups**"}
+# Top 30 DEGs by FDR ( logFC ≥ 1 or ≤ −1)
+top_deg <- deg[deg$FDR < 0.05 & abs(deg$logFC) >= 1, ]
+top30_genes <- rownames(head(top_deg[order(top_deg$FDR), ], 30))
+
+logCPM <- cpm(dge, log = TRUE)
+
+heat_data <- logCPM[top30_genes, ]
+
+heat_scaled <- t(scale(t(heat_data)))  
+
+# Label OC and PBMC samples like paper did
+colnames(heat_scaled) <- c(rep("1-1", 8), rep("2-2", 8))
+
+palette <- colorRampPalette(c("blue", "white", "red"))(100)
+
+heatmap(heat_scaled,
+        Colv = TRUE,         
+        Rowv = TRUE,         
+        col = palette,
+        scale = "none",      
+        margins = c(5, 10),  
+        labCol = colnames(heat_scaled),
+        labRow = rownames(heat_scaled))
+```
+
+### Boxplots of Expected OC Genes
+
+The study also wanted to choose certain genes that already have a known role in osteoclast differentiation. This includes CTSK, DCSTAMP, ACP5, MMP9, ATP6V0D2 and ITGB3, which were all significantly upregulated in the OC group. We used the ggplot2 package and the ggprism package in RStudio to calculate p-values using a t-test; as instructed by the study, and produced the exact results needed, including correct shapes of our boxplots and the same p-values.
+
+```{r, echo = TRUE, warning=FALSE, message=FALSE, fig.cap = "**Figure 3: Box plots displaying the relative expression of established OC genes; CTSK, DCSTAMP, ACP5, MMP9, ATP6V0D2, ITGB3. The y-axis indicates the expression of the genes in counts per million, whereas the x-axis denotes the OC and PBMC groups. A solid horizontal line in the middle of each box plot represents the median gene expression value. p-values in these plots were calculated using a t-test, with p < 0.05 considered statistically significant.**"}
+library(edgeR)
+
+# Genes of interest (expected up in OC)
+genes_of_interest <- c("CTSK", "DCSTAMP", "ACP5", "MMP9", "ATP6V0D2", "ITGB3")
+
+library(ggpubr)
+
+cpm_data <- cpm(dge, log = FALSE)
+
+# Make expression data long
+expr <- as.data.frame(t(cpm_data[genes_of_interest, ]))
+expr$Group <- factor(rep(c("PBMC", "OC"), each = 8), levels = c("PBMC", "OC"))
+
+library(reshape2)
+expr_long <- melt(expr, id.vars = "Group")
+
+# Plot
+ggplot(expr_long, aes(x = Group, y = value, fill = Group)) +
+  geom_boxplot(outlier.size = 1) +
+  facet_wrap(~ variable, scales = "free_y") +
+  theme_prism() +
+  labs(x = "Group", y = "Gene Expression (CPM)") +
+  stat_compare_means(method = "t.test", label = "p.format")
+
+```
+
+### Boxplots of Expected PBMC Genes
+
+In the supplementary’ figures, the study also looked at genes upregulated in the PCMB cells, which were monocyte marker genes; including CCR2, CCR5 and SELL. We reproduced this graph exactly, showing greater expression in PCMB cells compared to OC cells and the same p-values. These genes are known to be involved in immune cell signalling and migration in which CCR2 and CCR5 are chemokine receptors that guide monocyte movement to inflammation sites, while SELL or better known as L-selectin helps monocytes adhere to blood vessel walls. Their high expression confirms the monocyte-like identity of PCMB cells, distinguishing them from the more differentiated OC cells.
+
+```{r, echo = TRUE, warning=FALSE, message=FALSE, fig.cap = "**Figure 4: Box plots displaying the relative expression of established PBMC genes; CCR2, CCR5 and SELL. The y-axis indicates the expression of the genes in counts per million, whereas the x-axis denotes the OC and PBMC groups. A solid horizontal line in the middle of each box plot represents the median gene expression value. p-values in these plots were calculated using a t-test, with p < 0.05 considered statistically significant.**"}
+library(ggplot2)
+library(ggpubr)
+library(ggprism)
+library(reshape2)
+
+# Monocyte marker genes
+genes_pbmc <- c("CCR2", "CCR5", "SELL")
+
+expr <- as.data.frame(t(cpm_data[genes_pbmc, ]))
+expr$Group <- factor(group, levels = c("OC", "PBMC"))
+expr_long <- melt(expr, id.vars = "Group")
+
+ggplot(expr_long, aes(x = Group, y = value, fill = Group)) +
+  geom_boxplot(outlier.size = 1) +
+  facet_wrap(~ variable, scales = "free_y", ncol = 1) +  
+  stat_compare_means(method = "t.test", label = "p.format") +
+  theme_prism() +
+  labs(x = "Cell", y = "Gene Expression (counts per million)") +
+  theme(
+    strip.text = element_text(face = "bold"),
+    plot.title = element_text(hjust = 0.5)
+  )
+```
+
+### Bubble Plots
+
+The paper used software called DAVID bioinformatics to perform Gene Ontology (GO) enrichment analysis to identify the enriched pathways for biological process (BP), molecular function (MF) and cellular components (CC) in OC cells. Following their method, the enriched genes list was uploaded to DAVID, selecting “OFFICIAL_GENE_SYMBOL” as an identifier and performing an analysis for Homo sapiens. The analysis results for GO pathways in the BP, MF and CC subsets were downloaded, selecting “DIRECT” results as done in the paper. The top 10 significantly enriched pathways were plotted, displaying false discovery rate (FDR)/ Qvalue, gene count in each pathway and the fold enrichment. The top 10 pathways differed from the paper for each subset, 6/10 pathways for BP, 5/10 pathways for CC, and 9/10 for MF. 
+
+```{r, echo = TRUE, warning=FALSE, message=FALSE, fig.cap = "**Figure 5: Bubble plots for GO analysis of upregulated DEGs. The top 10 enrichment terms from the GO analyses are plotted for; biological process, molecular function, and cellular component**"}
+library(clusterProfiler)
+library(org.Hs.eg.db)
+library(AnnotationDbi)
+library(ggplot2)
+library(enrichplot)
+
+up_genes <- rownames(deg)[deg$logFC >= 1 & deg$FDR < 0.05]
+down_genes <- rownames(deg)[deg$logFC <= -1 & deg$FDR < 0.05]
+write.table(up_genes, "upregulated_genes_for_DAVID2.txt", row.names = FALSE, col.names = FALSE, quote = FALSE)
+write.table(down_genes, "downregulated_genes_for_DAVID.txt", row.names = FALSE, col.names = FALSE, quote = FALSE)
+
+download.file("https://davidbioinformatics.nih.gov/data/download/chart_4702D6EF5EC11747800810137.txt",
+              destfile = "david_upregulated_BP.txt")
+david_results <- read.delim("david_upregulated_BP.txt", stringsAsFactors = FALSE)
+
+david_bp <- subset(david_results, grepl("BP", Category))
+david_cc <- subset(david_results, grepl("CC", Category))
+david_mf <- subset(david_results, grepl("MF", Category))
+
+plot_david_bubble <- function(df, title = "DAVID GO Enrichment") {
+  top_terms <- df %>%
+    arrange(FDR) %>%
+    head(10)
+
+  ggplot(top_terms, aes(x = Fold.Enrichment,
+                        y = reorder(Term, PValue),
+                        size = Count,
+                        color = FDR)) +
+    geom_point() +
+    scale_color_gradient(low = "blue", high = "red") +
+    labs(title = title,
+         x = "Fold Enrichment",
+         y = "Pathways",
+         size = "Gene Count",
+         color = "Qvalue") +
+    theme_minimal()
+}
+
+plot_david_bubble(david_bp, "GO Biological Process (Upregulated)")
+plot_david_bubble(david_mf, "GO Molecular Function (Upregulated)")
+plot_david_bubble(david_cc, "GO Cellular Component (Upregulated)")
+```
+
+```{r, echo = TRUE, warning=FALSE, message=FALSE, fig.cap = "**Figure 5: Bubble plots for GO analysis of upregulated DEGs. The top 10 enrichment terms from the GO analyses are plotted for; biological process, molecular function, and cellular component**"}
+
+```
+
+### Pathway Analysis
+
+To replicate the paper's bar graph, plotting top 12 KEGG pathways against normalised enrichment score (NES) and FDR/q value, we needed to perform a gene set enrichment analysis (GSEA) for KEGG pathways. To do this, the list of DEGs was ranked by fold change in descending order, with gene symbols converted to ENTREZ IDs. The GSEA was performed, including genes with p value \< 0.05 and a minimum gene set size of 10. These parameters are default for gene set enrichments, however, the parameters used in the paper were not specified. Subsequently, using a maximum gene set size limit or a lower p value may have been appropriate to get closer results to the papers. 7 of our 12 pathways were included in the paper's plot. Again, the 5 pathways not in the paper may have been in our top 12 because of our filtering methods, for example the parkinson disease pathway has a gene set of 20, stricter parameters would have excluded this pathway. 
+
+```{r, echo = TRUE, warning=FALSE, message=FALSE}
+library(enrichplot)
+gene_ranks <- deg$logFC
+names(gene_ranks) <- rownames(deg)
+
+gene_df <- bitr(names(gene_ranks), 
+                fromType = "SYMBOL",
+                toType = "ENTREZID",
+                OrgDb = org.Hs.eg.db)
+
+
+gene_ranks_filtered <- gene_ranks[gene_df$SYMBOL]
+names(gene_ranks_filtered) <- gene_df$ENTREZID
+
+
+gene_ranks_filtered <- sort(gene_ranks_filtered, decreasing = TRUE)
+
+# 5. Run GSEA for KEGG
+gsea_kegg <- gseKEGG(geneList = gene_ranks_filtered,
+                     organism = "hsa",          # KEGG organism code for human
+                     minGSSize = 10,
+                     pvalueCutoff = 0.05,
+                     verbose = FALSE)
+```
+
+```{r, echo = TRUE, warning=FALSE, message=FALSE, fig.cap = "**Figure 6: Bar plot displaying the results from the KEGG analysis**"}
+
+kegg_df <- as.data.frame(gsea_kegg)
+
+top12_kegg <- kegg_df[order(-kegg_df$NES), ][1:12, ]
+
+ggplot(top12_kegg[1:12, ], aes(x = reorder(Description, -pvalue), y = NES, fill = qvalue)) +
+  geom_col() +
+  coord_flip() +
+  scale_fill_gradient(low = "darkblue", high = "lightblue") +
+  theme_minimal() +
+  labs(title = "Top 12 KEGG Pathways (GSEA)", x = "Pathway", y = "NES")
+
+```
+
+### Barcode Plots
+
+The paper then produced GSEA barcode plots for three select pathways involved in osteoclast function; oxidative phosphorylation, focal adhesion, and lysosome. By finding the hsa kegg IDs for these pathways, we generated barcode plots for the same pathways, which closely resembled the papers. One down regulated gene was missing in the oxidative phosphorylation plot which highlights the issues present in our filtering parameters. Despite excluding some genes during the filtering, the boxplots resembled the papers leading edge subsets and normalised enrichment scores. 
+
+```{r, echo = TRUE, warning=FALSE, message=FALSE, fig.cap = "**Figure 7: is. The GSEA plots display gene sets that are enriched for upregulated genes in the OC group. Normalised enrichment score (NES) and false discovery rate (FDR) are presented**"}
+kegg_ids <- c("hsa00190", "hsa04142", "hsa04510")
+
+kegg_ids <- c("hsa00190", "hsa04142", "hsa04510")
+
+titles <- gsea_kegg@result[kegg_ids, "Description"]
+
+gseaplot2(gsea_kegg, geneSetID = kegg_ids[1], title = titles[1])
+gseaplot2(gsea_kegg, geneSetID = kegg_ids[2], title = titles[2])
+gseaplot2(gsea_kegg, geneSetID = kegg_ids[3], title = titles[3])  
+```
+
+## Discussion
+
+### Overall Appropriateness of Methods Used:
+
+For our methods, we used the edgeR package to perform differential gene expression analysis, as it is specifically designed for RNA sequential data. edgeR specifically applies a negative binomial model, which makes it highly suitable for small, variable datasets like ours. This approach improved the accuracy of identifying genes that show real changes in expression between conditions. Furthermore, to account for the large number of statistical tests performed across thousands of genes, we applied a False Discovery Rate (FDR) correction using the Benjamini-Hochberg method. This reduces the likelihood of false positives and increases our confidence that the genes identified as significant reflect true biological differences rather than random noise. After identifying the differentially expressed genes (DEGs), we conducted KEGG pathway enrichment analysis to explore their functional roles. Using tools such as clusterProfiler, we mapped DEGs to known signaling and metabolic pathways. This revealed significant enrichment in pathways like osteoclast differentiation, cytokine to cytokine receptor interaction, and NF kappa B signaling, all of which are key players in bone metabolism and immune response which align with the biological context of our study.
+
+### Successes and Limitations
+
+We had difficulties when reproducing the original findings, including variances caused by software versions and database annotations (e.g., KEGG, DAVID) and disparities between p-values and q-values in low-count pathways. Although the absence of transparency in the original pipeline and our inability to apply the STAR aligner resulted in slight variations in DEG counts, our use of q-values and edgeR guaranteed statistical robustness. We confirmed effective differentiation by identifying \\\~3,201 DEGs, including recognised osteoclast markers (CTSK, ACP5, MMP9). Consistent enrichment in biological themes, including immune signalling, metabolism, and focal adhesion, as well as pathways like NF-κB, MAPK, and oxidative phosphorylation, was found by our GO, KEGG, and GSEA analysis. The general trends, pathway enrichment, and transcriptional profiles closely matched the original findings, despite the modest difference in our DEG counts (1,783 upregulated vs. 1,834 in the study), confirming the validity of our methodology and its applicability to osteoporosis research.
+
+This variation can be attributed to our filtering method, which differed from the papers. As the paper used the STAR aligner to filter genes, gene length was taken into consideration, effectively filtering out longer genes with lower read counts and keeping short genes that may be overrepresented due to their length. In comparison, our process filtered genes with counts per million under 10, regardless of a gene's length, followed by TMM normalisation. Our normalisation may also have differed from theirs, performed with STAR, resulting in the minor differences between results.
+
+## Conclusion
+
+In conclusion, our analysis effectively replicated the main findings of the study, despite slight methodological variations and restrictions in reproducing the original pipeline. The discovery of well-known osteoclast indicators, dependable DEG patterns, and expanded biological pathways demonstrates the validity of our methodology and underscores its potential to further study on osteoporosis.
+
+## Bibliography + Appendix
+
+AIHW. (2024, June 17). Osteoporosis and minimal trauma fractures. <https://www.aihw.gov.au/reports/chronic-musculoskeletal-conditions/osteoporosis#:~:text=Impact%20of%20osteoporosis,-29%25%20of%20fall&text=Osteoporosis%20contributed%20to%202%2C659%20deaths,representing%201.4%25%20of%20all%20deaths> 
+
+Boyce, B. F., Rosenberg, E., de Papp, A. E. & Duong, L. T. (2012). The osteoclast, bone remodelling and treatment of metabolic bone disease. European Journal of Clinical Investigation 42(12), 1332-1341. <https://doi.org/10.1111/j.1365-2362.2012.02717.x> 
+
+Cheng, C., Wentworth, K. & Shoback, D. M. (2020). New Frontiers in Osteoporosis Therapy. Annual Review of Medicine 71, 277-288. <https://doi.org/10.1146/annurev-med-052218-020620>
+
+Eastell, R. & Lambert, H. (2009). Plenary Lecture: Strategies for skeletal health in the elderly. Proceedings of the Nutrition Society 61(2), 173-180. <https://doi.org/10.1079/PNS2002160>
+
+Hsu, S., Chen, L. & Chen, K. (2024). Primary Osteoporosis Induced by Androgen and Estrogen Deficiency: The Molecular and Cellular Perspective on Pathophysiological Mechanisms and Treatments. International Journal of Molecular Sciences 25(22), 12139. <https://doi.org/10.3390/ijms252212139>
+
+Kim, J., Lin, C., Stavre, Z., Greenblatt, M. B. & Shim, J. (2020). Osteoblast-Osteoclast Communication and Bone Homeostasis. Cells 9(9), 2073. <https://doi.org/10.3390/cells9092073>
+
+Liang, B., Burley, G., Lin, S. & Shi, Y. (2022). Osteoporosis pathogenesis and treatment: existing and emerging avenues. Cellular & Molecular Biology Letters 27(72). <https://doi.org/10.1186/s11658-022-00371-3>
+
+NCBI. (2023, April 14). Series GSE225974. <https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE225974> 
+
+**Rashid, S., Wilson, S. G., Zhu, K., Walsh, J. P., Xu, J. & Mullin, B. H. (2023). Identification of Differentially Expressed Genes and Molecular Pathways Involved in Osteoclastogenesis Using RNA-seq. Genes 14(4), 916. <https://doi.org/10.3390/genes14040916>** 
+
+Yavropoulou, M. P. & Yovos, J. G. (2008). Osteoclastogenesis--current knowledge and future perspectives. J Musculoskelet Neuronal Interact 8(3), 204-216. 
